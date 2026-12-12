@@ -25,6 +25,17 @@ with tempfile.TemporaryDirectory(prefix="dem-smoke-") as d:
     row = call("list")["tools"][0]
     assert (Path(row["path"]) / row["exe"]).is_file()
     assert call("doctor")["selected"][tool]["version"] == row["version"]
+    if tool == "android":
+        flags = ["android", row["version"], "--component", "platform-tools"]
+        assert call("install", *flags)["licenses"]["status"] == "license_required"
+        blocked = subprocess.run(
+            [sys.executable, "-B", str(cli), "install", *flags, "--apply", "--json"],
+            cwd=d,
+            env=env,
+            capture_output=True,
+        )
+        assert blocked.returncode == 3 and json.loads(blocked.stdout)["pending"], blocked
+        assert not (Path(row["path"]).parents[1] / "platform-tools").exists()
     if tool in ("node", "python", "rust"):
         file = root / "bundle.zip"
         call("export", "--output", str(file), "--bundle", "--apply")

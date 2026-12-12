@@ -14,8 +14,8 @@ jobs:
       matrix:
         python: ['3.11', '3.12', '3.13', '3.14']
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python }}
       - run: python -B -m unittest discover -s tests -v
@@ -23,7 +23,7 @@ jobs:
       - name: Validate distribution
         shell: pwsh
         run: |
-          Expand-Archive dist/dev-env-manager-v1.0.0.zip -DestinationPath "$env:RUNNER_TEMP/skill"
+          Expand-Archive dist/dev-env-manager-v1.0.1.zip -DestinationPath "$env:RUNNER_TEMP/skill"
           python "$env:RUNNER_TEMP/skill/dev-env-manager/scripts/devenv.py" --version
           python -m pip install .
           devenv --version
@@ -36,8 +36,8 @@ jobs:
       matrix:
         tool: [java, android, flutter, python, node, rust, go, dotnet]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.13'
       - if: matrix.tool == 'python'

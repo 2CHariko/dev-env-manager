@@ -13,7 +13,7 @@ from .core import Context, atomic, check, encoded, signature
 from .detect import inventory
 from .environment import choose, shell
 
-COMMANDS = "init scan doctor list search install register unregister update remove setup env run migrate storage clean config workspace export restore history apply rollback report".split()
+COMMANDS = "init scan doctor list search install licenses register unregister update remove setup env run migrate storage clean config workspace export restore history apply rollback report".split()
 
 
 def parse(argv):
@@ -41,6 +41,11 @@ def parse(argv):
     ):
         cli.add_argument("--" + name, action="store_true")
     cli.add_argument("--component", action="append", default=[])
+    cli.add_argument(
+        "--review-licenses",
+        action="store_true",
+        help="Open interactive Android license review before applying a component plan",
+    )
     cli.add_argument("--set", action="append", default=[])
     cli.add_argument("--min-mib", type=float, default=1)
     cli.add_argument("--format", choices=["html", "md", "json"], default="html")
@@ -81,6 +86,11 @@ def workspace(c, plan):
 
 
 def run(a):
+    interactive = a.review_licenses
+    if interactive and (
+        a.json or a.cmd not in ("apply", "install", "update") or not (a.apply or a.cmd == "apply")
+    ):
+        raise ValueError("--review-licenses requires an interactive component apply without --json")
     c = Context(a)
     cmd = a.cmd
     items = a.items
@@ -184,6 +194,26 @@ def run(a):
             raise ValueError("Stale plan")
     else:
         plan = actions.make(c)
+    info = None
+    if "packages" in plan and cmd in ("install", "update", "licenses"):
+        from .android import preflight
+
+        info = preflight(c, plan, interactive)
+        if cmd == "licenses":
+            if a.apply or a.save_plan:
+                raise ValueError("licenses is read-only. Save a component install plan instead.")
+            if a.output:
+                return dict(status=info["status"], **output(a.output, info))
+            return info
+        if a.apply and info["status"] != "ready":
+            info["resume"] = (
+                "Review licenses in a terminal, then rerun the original command or saved plan."
+                if not info["unresolved"]
+                else "Check the component identifiers and stable channel metadata."
+            )
+            return info
+    elif interactive:
+        raise ValueError("--review-licenses requires Android components")
     if not a.apply:
         if a.save_plan:
             if cmd == "config":
@@ -198,7 +228,7 @@ def run(a):
                     preview=plan,
                 ),
             )
-        return output(a.output, dict(preview=True, plan=plan))
+        return output(a.output, dict(preview=True, plan=plan, **({"licenses": info} if info else {})))
     if cmd == "workspace":
         return workspace(c, plan)
     with c.transaction(plan):
@@ -225,6 +255,8 @@ def main():
                     default=str,
                 )
             )
+        if isinstance(value, dict) and value.get("status") in ("license_required", "unresolved"):
+            return 3 if value["status"] == "license_required" else 4
         return 0
     except (Exception, KeyboardInterrupt) as e:
         if a.verbose:

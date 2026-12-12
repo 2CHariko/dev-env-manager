@@ -1,3 +1,4 @@
+import io
 import json
 import os
 import shutil
@@ -10,7 +11,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from dev_env_manager import config, detect, providers, storage
+from dev_env_manager import android, config, detect, providers, storage
 from dev_env_manager.cli import parse, run
 
 
@@ -33,6 +34,98 @@ class Workspace(unittest.TestCase):
 
     def init(self):
         self.cli("init", "--apply")
+
+    def android_fixture(self):
+        self.init()
+
+        def mock_install(release, target, *_):
+            (target / "bin").mkdir(parents=True)
+            (target / "bin/sdkmanager.bat").touch()
+
+        with (
+            patch.object(providers, "install", side_effect=mock_install),
+            patch.object(providers, "resolve", return_value={"tool": "android", "version": "24.0"}),
+        ):
+            self.cli("install", "android", "24.0", "--apply")
+        xml = b"""<repository><license id="standard">Line  one
+Line two
+</license><remotePackage path="platform-tools"><uses-license ref="standard"/></remotePackage>
+<remotePackage path="platform-tools"><channelRef ref="channel-1"/><uses-license ref="beta"/></remotePackage>
+<remotePackage path="platforms;android-35"><uses-license ref="standard"/>
+<dependencies><dependency path="platform-tools"/></dependencies></remotePackage></repository>"""
+        mock = patch.object(providers, "get", side_effect=lambda *_: io.BytesIO(xml))
+        mock.start()
+        self.addCleanup(mock.stop)
+        return self.root / ".dev/sdk/android/licenses/standard"
+
+    def test_license_batch_resume(self):
+        receipt = self.android_fixture()
+        flags = ["android", "24.0", "--component", "platforms;android-35"]
+        info = self.cli("licenses", *flags)
+        self.assertEqual(
+            info["pending"],
+            [
+                dict(
+                    id="standard",
+                    digest=android.fingerprint("Line one Line two"),
+                    packages=["platforms;android-35", "platform-tools"],
+                )
+            ],
+        )
+        file = self.root / "saved.json"
+        self.cli("install", *flags, "--save-plan", file)
+        with patch.object(providers, "components") as install:
+            self.assertEqual(self.cli("apply", file)["status"], "license_required")
+            install.assert_not_called()
+            self.assertFalse(receipt.exists())
+            receipt.parent.mkdir()
+            receipt.write_text(info["pending"][0]["digest"])
+            self.assertEqual(self.cli("apply", file)["status"], "done")
+            install.assert_called_once()
+
+    def test_interactive_review(self):
+        receipt = self.android_fixture()
+        flags = [
+            "install",
+            "android",
+            "24.0",
+            "--component",
+            "platform-tools",
+            "--apply",
+            "--review-licenses",
+        ]
+        with patch.object(sys.stdin, "isatty", return_value=False):
+            with self.assertRaisesRegex(ValueError, "human-operated"):
+                self.cli(*flags)
+        with (
+            patch.object(sys.stdin, "isatty", return_value=True),
+            patch.object(sys.stdout, "isatty", return_value=True),
+            patch.object(subprocess, "run") as review,
+            patch.object(providers, "components") as install,
+        ):
+            self.assertEqual(self.cli(*flags)["status"], "license_required")
+            install.assert_not_called()
+            self.assertEqual(review.call_args.args[0][-1], "--licenses")
+            self.assertNotIn("input", review.call_args.kwargs)
+
+            def approve(*args, **kwargs):
+                receipt.parent.mkdir()
+                receipt.write_text(android.fingerprint("Line one Line two"))
+
+            review.side_effect = approve
+            self.assertEqual(self.cli(*flags)["status"], "done")
+            install.assert_called_once()
+
+    def test_unknown_packages_block(self):
+        self.android_fixture()
+        flags = ["install", "android", "24.0", "--component", "platforms;android-999", "--apply"]
+        with patch.object(providers, "components") as install:
+            self.assertEqual(self.cli(*flags)["status"], "unresolved")
+            install.assert_not_called()
+        with self.assertRaises(ValueError):
+            self.cli(*flags, "--offline")
+        with self.assertRaises(ValueError):
+            self.cli(*flags, "--review-licenses", "--json")
 
     def tool(self):
         base = self.project / "kit"

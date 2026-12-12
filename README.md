@@ -6,7 +6,9 @@ A Windows x64 CLI and Codex Skill for sharing SDKs, pinning tools per project an
 
 ## Quick start
 
-Download the Skill ZIP and SHA256SUMS.txt from the same release. Compare the digest with `Get-FileHash .\dev-env-manager-v1.0.0.zip -Algorithm SHA256`. Extract it and open PowerShell in the extracted dev-env-manager folder.
+New in 1.0.1 · [Android license preflight and resumable installs](references/operations.md#android-license-preflight--android-许可预检). Agents receive structured pending terms before installing components. Only a human can review terms interactively.
+
+Download the Skill ZIP and SHA256SUMS.txt from the same release. Compare the digest with `Get-FileHash .\dev-env-manager-v1.0.1.zip -Algorithm SHA256`. Extract it and open PowerShell in the extracted dev-env-manager folder.
 
 ```powershell
 python scripts/skill.py install --apply

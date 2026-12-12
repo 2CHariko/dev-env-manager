@@ -15,6 +15,9 @@ devenv config
 devenv config set versions.java=21 --apply
 devenv doctor --project .\app
 devenv search java 21
+devenv licenses android 24.0 --component 'platforms;android-35' --component platform-tools --json
+devenv install android 24.0 --component 'platforms;android-35' --component platform-tools --save-plan android.json
+devenv apply android.json --review-licenses
 devenv install java 21 --save-plan jdk.json
 devenv apply jdk.json
 devenv update java 21

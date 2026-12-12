@@ -231,12 +231,26 @@ def make(c):
         if not (Path(r["path"]) / r["exe"]).is_file():
             raise ValueError("Missing executable")
         return r
-    if cmd in ("install", "update"):
+    if cmd in ("install", "update", "licenses"):
+        if cmd == "licenses" and not a.component:
+            raise ValueError("Specify android VERSION and at least one --component")
         if a.component:
             if t != "android" or c.net["offline"]:
                 raise ValueError("Android components require online sdkmanager")
+            from . import android
+
+            sdk = find(c, t, v)
+            home = check(Path(sdk["path"]))
+            if home.parent.name != "cmdline-tools" or not (home / "bin/sdkmanager.bat").is_file():
+                raise ValueError("Expected a versioned Android command-line tools directory")
+            packages = android.validate(a.component)
+            requirements, unknown = android.requirements(packages, c.net)
             return dict(
-                sdk=find(c, t, v), packages=a.component, rollback="external package changes excluded"
+                sdk=sdk,
+                packages=packages,
+                requirements=requirements,
+                unresolved=unknown,
+                rollback="external package changes excluded",
             )
         return install_plan(c, t, v)
     if cmd in ("remove", "unregister"):
@@ -415,8 +429,21 @@ def apply(c, plan):
                 "id"
             ) != sdk.get("owner"):
                 raise ValueError("Cannot modify registered tool")
+            from .android import status
+
+            if status(plan)["status"] != "ready":
+                raise ValueError("Android licenses changed. Repeat preflight.")
+            home = check(Path(sdk["path"]))
+            check(home / "bin/sdkmanager.bat")
             return api.components(
-                Path(sdk["path"]), plan["packages"], {**os.environ, **choose(c, c.rows())["env"]}
+                home,
+                plan["packages"],
+                {
+                    **os.environ,
+                    **choose(c, c.rows())["env"],
+                    "ANDROID_HOME": str(home.parents[1]),
+                    "ANDROID_SDK_ROOT": str(home.parents[1]),
+                },
             )
         return do_install(c, plan)
     elif cmd in ("remove", "unregister"):

@@ -6,7 +6,9 @@
 
 ## 快速开始
 
-从同一发行版下载 ZIP 和 SHA256SUMS.txt，用 `Get-FileHash .\dev-env-manager-v1.0.0.zip -Algorithm SHA256` 核对摘要。解压并在 dev-env-manager 目录打开 PowerShell。
+1.0.1 新增 [Android 许可预检与续装](references/operations.md)。Agent 可在安装前合并待确认清单，用户在终端逐项选择后自动续装。
+
+从同一发行版下载 ZIP 和 SHA256SUMS.txt，用 `Get-FileHash .\dev-env-manager-v1.0.1.zip -Algorithm SHA256` 核对摘要。解压并在 dev-env-manager 目录打开 PowerShell。
 
 ```powershell
 python scripts/skill.py install --apply

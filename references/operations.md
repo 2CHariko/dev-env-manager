@@ -14,6 +14,28 @@ Command-line tools are versioned. Component installation calls sdkmanager direct
 
 Android 组件通过 sdkmanager 安装，须先自行确认许可。组件移除使用官方管理器。外部管理器修改的组件不会随本工具回滚。先检查旧项目的版本锁，再切换新版本。
 
+## Android license preflight / Android 许可预检
+
+Use the installed command-line tools version from `list`. A read-only `licenses` check or an install preview queries Google's stable catalog, follows declared dependencies and compares grouped license fingerprints against the selected SDK's local receipts. SDK Manager remains authoritative. Offline checks are unavailable. Use the same workspace and project for all steps.
+
+使用 `list` 显示的命令行工具版本，下面的 24.0 仅作示例。可重复指定 --component。只读预检查阅 Google 稳定版索引，合并依赖及相同协议并检查当前 SDK 的本地记录。需要联网，最终以官方 SDK Manager 为准。
+
+```powershell
+devenv licenses android 24.0 --component platform-tools --component 'platforms;android-35' --json
+devenv install android 24.0 --component platform-tools --component 'platforms;android-35' --save-plan android.json
+devenv apply android.json --json
+```
+
+Exit 3 means license review required, 4 means unresolved components. An install preview itself returns success with the status in `licenses`. No component installation starts while blocked. A human can resume a reviewed, authorized plan in a real terminal:
+
+```powershell
+devenv apply android.json --review-licenses
+```
+
+Only run this last command if blocked on consent. It opens Google's interactive `sdkmanager --licenses` for a managed SDK, rechecks the requested receipts and continues installation when ready. Google can also offer unrelated terms. Read each and decline any you do not agree to. No piped answers or JSON mode. Alternatively, review separately using the returned review_command argument array and retry the original plan. Changed requirements invalidate saved plans.
+
+许可检查或执行时退出码 3 表示待确认，4 表示组件无法解析。安装预览本身返回成功，状态见 licenses 字段。只有遇到待确认时才在本人终端运行最后一条命令。官方界面可能列出其他协议，请逐项阅读并自行选择。复检通过后自动继续原任务。也可单独使用返回的 review_command 参数数组完成确认，再由 Agent 重试已授权的计划。许可要求变更后需重新预览。
+
 ## Migrate
 
 ```powershell
