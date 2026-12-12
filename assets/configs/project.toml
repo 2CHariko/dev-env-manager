@@ -1,0 +1,10 @@
+[workspace]
+mode = "hybrid"
+
+[requires]
+java = "21"
+android_api = 35
+
+[sharing]
+gradle_user_home = false
+jdk = true

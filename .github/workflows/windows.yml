@@ -1,0 +1,45 @@
+name: Windows
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.11', '3.12', '3.13', '3.14']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -B -m unittest discover -s tests -v
+      - run: python scripts/skill.py build
+      - name: Validate distribution
+        shell: pwsh
+        run: |
+          Expand-Archive dist/dev-env-manager-v1.0.0.zip -DestinationPath "$env:RUNNER_TEMP/skill"
+          python "$env:RUNNER_TEMP/skill/dev-env-manager/scripts/devenv.py" --version
+          python -m pip install .
+          devenv --version
+  install:
+    if: github.event_name != 'pull_request'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        tool: [java, android, flutter, python, node, rust, go, dotnet]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - if: matrix.tool == 'python'
+        run: python -m pip install uv
+      - run: python -B tests/smoke.py ${{ matrix.tool }}

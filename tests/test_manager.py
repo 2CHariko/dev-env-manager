@@ -1,0 +1,222 @@
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+from dev_env_manager import config, detect, providers, storage
+from dev_env_manager.cli import parse, run
+
+
+class Workspace(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name) / "测试 code"
+        self.root.mkdir()
+        self.project = self.root / "demo"
+        self.project.mkdir()
+        home = patch.object(config, "HOME", self.root.parent / "user")
+        home.start()
+        self.addCleanup(home.stop)
+
+    def cli(self, *args):
+        return run(
+            parse(["--workspace", str(self.root), "--project", str(self.project), *map(str, args)])
+        )
+
+    def init(self):
+        self.cli("init", "--apply")
+
+    def tool(self):
+        base = self.project / "kit"
+        base.mkdir()
+        shutil.copy2(os.environ["COMSPEC"], base / "demo.exe")
+        return base
+
+    def test_preview(self):
+        self.assertTrue(self.cli("init")["preview"])
+        self.cli("scan")
+        self.cli("storage")
+        self.cli("doctor")
+        self.assertFalse((self.root / ".dev").exists())
+        self.assertFalse(config.HOME.exists())
+
+    def test_plan(self):
+        file = self.root / "test.json"
+        self.cli("init", "--save-plan", file)
+        self.cli("apply", file)
+        self.assertTrue((self.root / ".dev/registry.db").exists())
+        self.cli("config", "set", "versions.java=21", "--apply")
+        with self.assertRaises(ValueError):
+            self.cli("apply", file)
+
+    def test_layers(self):
+        self.init()
+        self.cli("config", "set", "versions.java=21", "--apply")
+        cfg = self.project / ".dev-env.toml"
+        cfg.write_text('[versions]\njava="17"')
+        self.assertEqual(self.cli("config")["config"]["versions"]["java"], "17")
+        self.assertEqual(
+            self.cli("config", "--set", "versions.java=11")["config"]["versions"]["java"], "11"
+        )
+        cfg.write_text("[policy]\nauto_install=true")
+        with self.assertRaises(ValueError):
+            self.cli("config")
+
+    def test_trust(self):
+        self.cli("workspace", "trust", "--apply")
+        self.assertTrue(self.cli("config")["trusted"])
+        self.cli("workspace", "untrust", "--apply")
+        self.assertFalse(self.cli("config")["trusted"])
+
+    def test_registration(self):
+        self.init()
+        base = self.tool()
+        self.cli("register", "demo", "1", base, "--exe", "demo.exe", "--apply")
+        self.assertIn(str(base), self.cli("env")["PATH"])
+        with self.assertRaises(ValueError):
+            self.cli("remove", "demo", "1", "--apply")
+        self.cli("setup", "--apply")
+        self.assertFalse((self.project / ".dev-env.lock.json").exists())
+        (self.project / ".dev-env.toml").write_text('[requires]\ndemo="1"')
+        op = self.cli("setup", "--apply")
+        with self.assertRaises(ValueError):
+            self.cli("unregister", "demo", "1", "--apply")
+        self.cli("rollback", op["id"], "--apply")
+        self.cli("unregister", "demo", "1", "--apply")
+        self.assertTrue(base.exists())
+
+    def test_migrate(self):
+        self.init()
+        base = self.tool()
+        args = ["migrate", "demo", "1", "--source", base, "--exe", "demo.exe", "--verify"]
+        with self.assertRaises(ValueError):
+            self.cli(*args, json.dumps([os.environ["COMSPEC"], "/c", "exit 3"]), "--apply")
+        self.assertFalse(self.cli("list")["tools"])
+        self.assertFalse((self.project / ".dev-env.lock.json").exists())
+        op = self.cli(*args, json.dumps([os.environ["COMSPEC"], "/c", "exit 0"]), "--apply")
+        self.assertTrue(self.cli("list")["tools"])
+        self.cli("rollback", op["id"], "--apply")
+        self.assertTrue(base.exists())
+
+    def test_rollback_preflight(self):
+        self.init()
+        base = self.tool()
+        self.cli("register", "android", "1", base, "--exe", "demo.exe", "--apply")
+        (self.project / ".dev-env.toml").write_text('[requires]\nandroid="1"')
+        props = self.project / "local.properties"
+        props.write_text("sdk.dir=old")
+        plan = self.root / "planned.json"
+        self.cli("setup", "--save-plan", plan)
+        props.write_text("sdk.dir=changed")
+        with self.assertRaisesRegex(ValueError, "Stale"):
+            self.cli("apply", plan)
+        op = self.cli("setup", "--apply")
+        before = props.read_bytes()
+        (self.project / ".dev-env.lock.json").write_text("{}")
+        with self.assertRaises(ValueError):
+            self.cli("rollback", op["id"], "--apply")
+        self.assertEqual(props.read_bytes(), before)
+
+    def test_parallel(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        self.init()
+        with ThreadPoolExecutor(3) as pool:
+            list(pool.map(lambda n: self.cli("init", "--apply"), range(3)))
+        self.assertEqual(len(self.cli("history")), 4)
+
+    def test_sparse(self):
+        f = self.root / "sparse"
+        f.touch()
+        result = subprocess.run(["fsutil", "sparse", "setflag", str(f)], capture_output=True)
+        if result.returncode:
+            self.skipTest("Sparse files unavailable")
+        with f.open("r+b") as fp:
+            fp.truncate(10 * 1024**2)
+        data = storage.scan(self.root)
+        self.assertLess(data["total"]["bytes"], data["total"]["logical"])
+
+    def test_storage(self):
+        f = self.root / "测试.txt"
+        f.write_bytes(b"x" * 2048)
+        os.link(f, self.root / "link")
+        shutil.copy2(f, self.root / "other")
+        cache = {}
+        data = storage.scan(self.root, True, 1, cache)
+        self.assertEqual(data["total"]["logical"], 6144)
+        self.assertEqual(data["duplicate_logical"], 2048)
+        self.assertEqual(storage.scan(self.root, True, 1, cache)["stats"]["reused_hashes"], 2)
+        self.assertIn("Dev Env Manager", storage.render(data, "html"))
+
+    def test_junction(self):
+        junction = self.project / "cycle"
+        subprocess.check_call(["cmd", "/c", "mklink", "/J", str(junction), str(self.root)])
+        try:
+            self.assertEqual(storage.scan(self.root)["stats"]["skipped_links"], 1)
+        finally:
+            junction.rmdir()
+
+    def test_protected(self):
+        self.init()
+        (self.root / ".dev/cache/secret.key").touch()
+        self.assertFalse(self.cli("clean")["plan"]["files"])
+        with self.assertRaises(ValueError):
+            self.cli("config", "--set", "cleanup.protect_project_data=false")
+
+    def test_offline(self):
+        with self.assertRaises(ValueError):
+            self.cli("search", "node", "--offline")
+        with self.assertRaises(ValueError):
+            providers.fetch(
+                {"checksum": "0" * 64, "url": "https://example.invalid/"}, self.root, {"offline": True}
+            )
+
+    def test_bad_checksum(self):
+        (self.root / ("0" * 64 + ".zip")).touch()
+        with self.assertRaisesRegex(ValueError, "checksum"):
+            providers.fetch({"checksum": "0" * 64}, self.root, {"offline": True})
+
+    def test_zip(self):
+        f = self.root / "a.zip"
+        with zipfile.ZipFile(f, "w") as z:
+            z.writestr("../bad", "a")
+        with self.assertRaises(ValueError):
+            providers.unpack(f, self.root)
+
+    def test_detect(self):
+        (self.project / "build.gradle.kts").write_text("compileSdk = 37")
+        (self.project / "AGENTS.md").write_text("Protect SDK")
+        self.assertEqual(detect.inspect(self.project)["requires"]["android_api"], "37")
+        self.assertTrue(detect.inspect(self.project)["review"])
+
+    def test_build_cleanup(self):
+        self.init()
+        folder = self.project / "build"
+        folder.mkdir()
+        keep = folder / "debug.jks"
+        keep.touch()
+        with self.assertRaises(ValueError):
+            self.cli("clean", "build")
+        keep.rename(folder / "example.class")
+        self.assertTrue(self.cli("clean", "build")["plan"]["count"])
+        op = self.cli("clean", "build", "--reviewed", "--apply")
+        self.assertFalse(folder.exists())
+        self.cli("rollback", op["id"], "--apply")
+        self.assertTrue((folder / "example.class").exists())
+
+    def test_record(self):
+        self.init()
+        self.cli("storage", "--record", "--apply")
+        self.assertTrue(self.cli("storage")["history"])
+
+    def test_shell(self):
+        for kind in ["powershell", "bash", "cmd"]:
+            self.assertIn("PATH", self.cli("env", "--shell", kind))

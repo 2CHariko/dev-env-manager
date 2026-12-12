@@ -1,0 +1,46 @@
+schema_version = 1
+[workspace]
+name = ""
+mode = "hybrid"
+exclude = []
+[paths]
+sdk = "sdk"
+tools = "tools"
+cache = "cache"
+downloads = "downloads"
+backups = "backups"
+temp = "temp"
+[policy]
+prefer_shared_sdk = true
+prefer_existing_installation = true
+allow_system_tools = true
+modify_system_path = false
+auto_install = false
+auto_update = false
+auto_clean = false
+[versions]
+[requires]
+[sharing]
+android_sdk = true
+jdk = true
+flutter = true
+pnpm_store = true
+pip_cache = true
+gradle_user_home = false
+python_venv = false
+node_modules = false
+[storage]
+warning_threshold_gib = 200
+cache_limit_gib = 50
+unused_days = 90
+download_retention_days = 30
+[network]
+offline = false
+mirror = "official"
+proxy = ""
+verify_checksum = true
+[cleanup]
+preview = true
+protect_active_versions = true
+protect_project_data = true
+[custom_tools]

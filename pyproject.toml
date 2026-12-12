@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dev-env-manager"
+version = "1.0.0"
+description = "Windows workspace and SDK manager for developers and Codex"
+requires-python = ">=3.11"
+license = {file = "LICENSE"}
+dependencies = []
+
+[project.scripts]
+devenv = "dev_env_manager.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["scripts"]
+include = ["dev_env_manager*"]
+
+[tool.ruff]
+line-length = 105
+target-version = "py311"
