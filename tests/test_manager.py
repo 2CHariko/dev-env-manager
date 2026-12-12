@@ -339,11 +339,12 @@ except TimeoutError:
             "USERPROFILE": str(self.root),
             "CODEX_HOME": str(self.root / ".codex"),
             "CLAUDE_CONFIG_DIR": str(self.root / ".claude"),
+            "PYTHONIOENCODING": "cp1252",
         }
         for name, folder in [("agents", ".agents"), ("codex", ".codex"), ("claude-code", ".claude")]:
             cmd = [sys.executable, "-B", script, "install", "--target", name]
             target = self.root / folder / "skills/dev-env-manager"
-            subprocess.check_output(cmd, env=env)
+            self.assertIn(str(target), subprocess.check_output(cmd, env=env).decode("utf-8"))
             self.assertFalse(target.exists())
             subprocess.check_output([*cmd, "--apply"], env=env)
             self.assertTrue((target / "SKILL.md").is_file())

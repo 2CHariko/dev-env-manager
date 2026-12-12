@@ -43,6 +43,8 @@ def build():
 
 
 def main():
+    if not sys.stdout.isatty():
+        sys.stdout.reconfigure(encoding="utf-8")
     p = argparse.ArgumentParser()
     p.add_argument("action", choices=["build", "install", "update", "uninstall", "status"])
     p.add_argument("--apply", action="store_true")
