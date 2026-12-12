@@ -1,5 +1,12 @@
 # Changes
 
+## 1.1.0
+
+- Install globally with Vercel Skills CLI or use the offline installer with a selectable skill directory.
+- Discover inherited Claude, Gemini and Copilot project guidance alongside AGENTS.md. Invalidate plans when rules change.
+- Serialize workspace mutations within a Windows session. Test global installation in a disposable profile in CI.
+- Migration from 1.0.x is manual. See the README before removing the old Codex copy.
+
 ## 1.0.1
 
 - Check Android component licenses and dependencies before installation. Group missing terms by license and report machine-readable status.

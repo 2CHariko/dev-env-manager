@@ -23,6 +23,28 @@ SKIP = set(
     ".git .dev .dev-local .dem-quarantine node_modules build dist out target .venv venv .cache __pycache__ .gradle .dart_tool artifacts vendor .next .pnpm .nuxt .yarn .idea outputs .vs .pub-cache".split()
 )
 TOOLS = set("toolchain .tools .local .local-env tools".split())
+RULE_FILES = (
+    "AGENTS.md",
+    "CLAUDE.md",
+    "GEMINI.md",
+    ".claude/CLAUDE.md",
+    ".github/copilot-instructions.md",
+)
+
+
+def rules(p, root=None):
+    root = root or p
+    if not p.is_relative_to(root):
+        raise ValueError("Project outside workspace")
+    current = p
+    while True:
+        for name in RULE_FILES:
+            path = current / name
+            if path.is_file() and not link(path.parent) and not link(path):
+                yield path
+        if current == root:
+            break
+        current = current.parent
 
 
 def text(p):
@@ -116,7 +138,7 @@ def local_tools(p):
     return rows
 
 
-def inspect(p):
+def inspect(p, root=None):
     types = set()
     req = {}
     review = []
@@ -215,10 +237,25 @@ def inspect(p):
         parts = line.split()
         if len(parts) >= 2:
             req[{"nodejs": "node", "golang": "go"}.get(parts[0], parts[0])] = parts[1]
-    for line in text(p / "AGENTS.md").splitlines():
-        if re.search("工具链|缓存|隔离|清理|toolchain|cache|SDK|\\.local|protect", line, re.I):
-            review.append(line[:200])
-    return dict(path=str(p), types=sorted(types), requires=req, review=review, scripts=signals)
+    sources = []
+    for file in rules(p, root):
+        name = file.relative_to(root or p).as_posix()
+        sources.append(name)
+        for line in text(file).splitlines():
+            if re.search(
+                r"工具链|缓存|隔离|清理|开发环境|工具目录|toolchain|cache|SDK|\.local|protect|isolat|do not delete",
+                line,
+                re.I,
+            ):
+                review.append(f"{name}: {line[:200]}")
+    return dict(
+        path=str(p),
+        types=sorted(types),
+        requires=req,
+        review=review,
+        scripts=signals,
+        rule_files=sources,
+    )
 
 
 def inventory(root, exclude=()):
@@ -245,7 +282,7 @@ def inventory(root, exclude=()):
                 "requirements.txt",
                 "CMakeLists.txt",
                 "pom.xml",
-                "AGENTS.md",
+                *RULE_FILES,
                 ".dev-env.toml",
                 "global.json",
                 ".tool-versions",
@@ -254,7 +291,7 @@ def inventory(root, exclude=()):
         ):
             continue
         try:
-            projects.append(inspect(p))
+            projects.append(inspect(p, root))
         except OSError as e:
             errors.append(str(e))
     return dict(

@@ -9,7 +9,7 @@ from pathlib import Path
 from . import config
 from . import providers as api
 from .core import check, encoded, signature
-from .detect import EXE, inspect, inventory, link, local_tools
+from .detect import EXE, inspect, inventory, link, local_tools, rules
 from .environment import choose
 from .storage import digest, scan
 
@@ -188,14 +188,19 @@ def manifest(path):
 
 def snapshots(c):
     return {
-        f: digest(check(c.project / f)) if (c.project / f).is_file() else None
-        for f in (
-            ".dev-env.lock.json",
-            "local.properties",
-            "android/local.properties",
-            "AGENTS.md",
-            ".dev-env.toml",
-        )
+        **{
+            "rules/" + p.relative_to(c.root).as_posix(): digest(check(p))
+            for p in rules(c.project, c.root)
+        },
+        **{
+            f: digest(check(c.project / f)) if (c.project / f).is_file() else None
+            for f in (
+                ".dev-env.lock.json",
+                "local.properties",
+                "android/local.properties",
+                ".dev-env.toml",
+            )
+        },
     }
 
 
@@ -290,7 +295,7 @@ def make(c):
             inv = (
                 inventory(c.root, c.cfg["workspace"]["exclude"])
                 if c.root == c.project
-                else {"tools": local_tools(c.project), "projects": [inspect(c.project)]}
+                else {"tools": local_tools(c.project), "projects": [inspect(c.project, c.root)]}
             )
             return dict(
                 candidates=inv["tools"],
@@ -310,7 +315,7 @@ def make(c):
             or not src.is_dir()
         ):
             raise ValueError("Unsafe migration source")
-        meta = inspect(c.project)
+        meta = inspect(c.project, c.root)
         return dict(
             before=snapshots(c),
             source=str(src),
@@ -330,7 +335,7 @@ def make(c):
             p = check(c.project / t)
             if not p.is_dir() or p == c.root:
                 raise ValueError("Missing project cache")
-            review = inspect(c.project)["review"]
+            review = inspect(c.project, c.root)["review"]
             stats = scan(p)
             if stats["errors"] or stats["stats"].get("skipped_links"):
                 raise ValueError("Cache contains unreadable paths or links")

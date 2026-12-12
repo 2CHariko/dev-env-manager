@@ -2,13 +2,24 @@
 
 [English](README.md) · [使用指南](docs/zh-CN/guide.md) · [命令速查](references/commands.md) · [下载发行版](https://github.com/2CHariko/dev-env-manager/releases)
 
-适用于 Windows 10/11 x64 的开发环境管理 CLI 和 Codex Skill。支持在工作区中共享 SDK、为项目选择版本、分析 NTFS 实际分配空间。变更命令默认预览。运行管理器只需要 Python 3.11+ 标准库。
+适用于 Windows 10/11 x64 的开发环境管理 CLI 和 Agent Skill。支持在工作区中共享 SDK、为项目选择版本、分析 NTFS 实际分配空间。变更命令默认预览。运行管理器只需要 Python 3.11+ 标准库。
 
 ## 快速开始
 
-1.0.1 新增 [Android 许可预检与续装](references/operations.md)。Agent 可在安装前合并待确认清单，用户在终端逐项选择后自动续装。
+推荐使用 Node.js 24 和 npm 全局安装。下方命令选择三个客户端，可按需删减。安装过程从 GitHub 默认分支获取 Skill，运行时仍需要 Python 3.11+。
 
-从同一发行版下载 ZIP 和 SHA256SUMS.txt，用 `Get-FileHash .\dev-env-manager-v1.0.1.zip -Algorithm SHA256` 核对摘要。解压并在 dev-env-manager 目录打开 PowerShell。
+```powershell
+npx skills add 2CHariko/dev-env-manager -g -s dev-env-manager -a codex claude-code opencode
+npx skills list -g
+```
+
+重启客户端，试试“使用 dev-env-manager 检查当前项目的 SDK”。Skills CLI 1.10.1 为 Codex 和 OpenCode 共用 `~/.agents/skills/dev-env-manager`，并为 Claude Code 创建链接。用 `npx skills update dev-env-manager -g` 更新，或用 `npx skills remove dev-env-manager -g` 卸载。
+
+从 1.0.x 迁移时，先检查新版的 `scripts/devenv.py --version`，再把旧的 `~/.codex/skills/dev-env-manager` 独立副本移到所有 skills 目录之外备份。保留工作区 .dev。请勿混用两种安装器管理同一目录。
+
+## 离线安装与独立 CLI
+
+从同一发行版下载 ZIP 和 SHA256SUMS.txt，用 `Get-FileHash .\dev-env-manager-v1.1.0.zip -Algorithm SHA256` 核对摘要。解压并在 dev-env-manager 目录打开 PowerShell。
 
 ```powershell
 python scripts/skill.py install --apply
@@ -17,7 +28,7 @@ python scripts/devenv.py init --workspace D:\Projects
 python scripts/devenv.py init --workspace D:\Projects --apply
 ```
 
-重新启动 Codex 后，可以说“使用 $dev-env-manager 检查我的开发环境并预览迁移”。运行 `python scripts/skill.py update --apply` 更新，或将 update 换成 uninstall 卸载。两种操作均保留备份和工作区。
+离线安装默认写入 `~/.agents/skills`，也可指定 `--target claude-code` 或 `--skills-dir <目录>`。更新或卸载时将 install 换为 update 或 uninstall，并保持目标一致。旧副本会备份。
 
 独立 CLI 用户可在源码仓库的 Python 虚拟环境中运行 `python -m pip install .`。若 Visual Studio 已占用 devenv 命令，请直接运行 `python scripts/devenv.py`。
 

@@ -290,6 +290,64 @@ Line two
         self.assertEqual(detect.inspect(self.project)["requires"]["android_api"], "37")
         self.assertTrue(detect.inspect(self.project)["review"])
 
+    def test_inherited_rules_and_plan_change(self):
+        self.init()
+        (self.root / "CLAUDE.md").write_text("Keep SDK local")
+        (self.project / "GEMINI.md").write_text("Protect cache")
+        for name in [".claude/CLAUDE.md", ".github/copilot-instructions.md"]:
+            p = self.project / name
+            p.parent.mkdir()
+            p.write_text("Isolated toolchain")
+        info = self.cli("doctor")
+        self.assertEqual(len(info["rule_files"]), 4)
+        self.assertEqual(len(info["review"]), 4)
+        f = self.root / "plan.json"
+        self.cli("setup", "--offline", "--save-plan", f)
+        (self.root / "CLAUDE.md").write_text("Keep SDK local\nAnother change")
+        with self.assertRaisesRegex(ValueError, "Stale plan"):
+            self.cli("apply", f)
+
+    def test_writer_lock_across_processes(self):
+        from dev_env_manager.core import writer_lock
+
+        snippet = """from dev_env_manager.core import writer_lock
+import sys
+from pathlib import Path
+try:
+    with writer_lock(Path(sys.argv[1]),100):
+        print('acquired')
+except TimeoutError:
+    print('busy')
+"""
+
+        def attempt():
+            return subprocess.check_output(
+                [sys.executable, "-B", "-c", snippet, str(self.root)],
+                cwd=Path(__file__).resolve().parents[1] / "scripts",
+                text=True,
+            ).strip()
+
+        with writer_lock(self.root):
+            self.assertEqual(attempt(), "busy")
+        self.assertEqual(attempt(), "acquired")
+
+    def test_offline_targets(self):
+        script = Path(__file__).resolve().parents[1] / "scripts/skill.py"
+        env = {
+            **os.environ,
+            "HOME": str(self.root),
+            "USERPROFILE": str(self.root),
+            "CODEX_HOME": str(self.root / ".codex"),
+            "CLAUDE_CONFIG_DIR": str(self.root / ".claude"),
+        }
+        for name, folder in [("agents", ".agents"), ("codex", ".codex"), ("claude-code", ".claude")]:
+            cmd = [sys.executable, "-B", script, "install", "--target", name]
+            target = self.root / folder / "skills/dev-env-manager"
+            subprocess.check_output(cmd, env=env)
+            self.assertFalse(target.exists())
+            subprocess.check_output([*cmd, "--apply"], env=env)
+            self.assertTrue((target / "SKILL.md").is_file())
+
     def test_build_cleanup(self):
         self.init()
         folder = self.project / "build"

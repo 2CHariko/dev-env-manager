@@ -2,13 +2,24 @@
 
 [简体中文](README.zh-CN.md) · [Windows guide](docs/en/guide.md) · [Command reference](references/commands.md) · [Releases](https://github.com/2CHariko/dev-env-manager/releases)
 
-A Windows x64 CLI and Codex Skill for sharing SDKs, pinning tools per project and measuring actual NTFS allocation. Management commands preview changes by default. The runtime uses Python 3.11+ and its standard library.
+A Windows x64 CLI and Agent Skill for sharing SDKs, pinning tools per project and measuring actual NTFS allocation. Management commands preview changes by default. The runtime uses Python 3.11+ and its standard library.
 
 ## Quick start
 
-New in 1.0.1 · [Android license preflight and resumable installs](references/operations.md#android-license-preflight--android-许可预检). Agents receive structured pending terms before installing components. Only a human can review terms interactively.
+For a global install use Node.js 24 with npm. Keep only the clients you use in the command below. This tracks the default GitHub branch. The skill runs on Python 3.11+.
 
-Download the Skill ZIP and SHA256SUMS.txt from the same release. Compare the digest with `Get-FileHash .\dev-env-manager-v1.0.1.zip -Algorithm SHA256`. Extract it and open PowerShell in the extracted dev-env-manager folder.
+```powershell
+npx skills add 2CHariko/dev-env-manager -g -s dev-env-manager -a codex claude-code opencode
+npx skills list -g
+```
+
+Restart your client and ask “Use dev-env-manager to check this project's SDKs.” Skills CLI 1.10.1 shares `~/.agents/skills/dev-env-manager` between Codex and OpenCode and links Claude Code to it. Run `npx skills update dev-env-manager -g` to update or `npx skills remove dev-env-manager -g` to uninstall.
+
+Upgrading from 1.0.x? Check the new copy with `python scripts/devenv.py --version`, then move the old standalone `~/.codex/skills/dev-env-manager` outside all skills directories as a backup. Keep workspace .dev intact. Use only one installer per target directory.
+
+## Offline installation and standalone CLI
+
+Download the Skill ZIP and SHA256SUMS.txt from the same release. Compare the digest with `Get-FileHash .\dev-env-manager-v1.1.0.zip -Algorithm SHA256`. Extract it and open PowerShell in the extracted dev-env-manager folder.
 
 ```powershell
 python scripts/skill.py install --apply
@@ -17,7 +28,7 @@ python scripts/devenv.py init --workspace D:\Projects
 python scripts/devenv.py init --workspace D:\Projects --apply
 ```
 
-Restart Codex for discovery. Try “Use $dev-env-manager to review my SDKs and preview a migration.” Update or uninstall with `python scripts/skill.py update --apply` or `uninstall --apply`. Both retain a backup. They leave managed workspaces in place.
+Offline installation defaults to `~/.agents/skills`. Optionally pass `--target claude-code` or `--skills-dir <directory>`. To update or remove an offline copy replace install with update or uninstall and use the same target. Both operations back up the previous copy.
 
 For standalone use from a source checkout run `python -m pip install .` inside a virtual environment. Use `python scripts/devenv.py` directly if Visual Studio already owns the devenv command.
 

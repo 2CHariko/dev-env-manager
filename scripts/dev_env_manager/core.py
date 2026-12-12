@@ -1,4 +1,5 @@
 import contextlib
+import ctypes
 import hashlib
 import json
 import os
@@ -38,6 +39,34 @@ def signature(x):
 
 def key(root):
     return signature(str(root).casefold())[:24]
+
+
+@contextlib.contextmanager
+def writer_lock(root, timeout_ms=15000):
+    """Serialize planning and writes across agent processes in this Windows session."""
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    create = kernel.CreateMutexW
+    create.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_wchar_p]
+    create.restype = ctypes.c_void_p
+    handle = ctypes.c_void_p(create(None, 0, "Local\\DevEnvManager-" + key(root.resolve())))
+    if not handle:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        status = kernel.WaitForSingleObject(handle, timeout_ms)
+        if status == 258:
+            raise TimeoutError("Workspace busy. Retry after the other agent finishes.")
+        if status not in (0, 128):
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            if status == 128:
+                raise RuntimeError(
+                    "Interrupted writer. Check history and pending recovery records before retrying."
+                )
+            yield
+        finally:
+            kernel.ReleaseMutex(handle)
+    finally:
+        kernel.CloseHandle(handle)
 
 
 class Context:

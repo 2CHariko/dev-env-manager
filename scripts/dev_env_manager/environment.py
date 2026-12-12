@@ -13,7 +13,7 @@ from .providers import SUPPORTED, match, numeric
 def choose(ctx, rows):
     cfg = ctx.cfg
     p = ctx.project
-    meta = inspect(p)
+    meta = inspect(p, ctx.root)
     pins = read_json(p / ".dev-env.lock.json").get("tools", {})
     req = {**meta["requires"], **cfg["versions"], **pins, **cfg["requires"]}
     for name, types in {
@@ -194,6 +194,7 @@ def choose(ctx, rows):
         issues=issues,
         missing=missing,
         review=meta["review"],
+        rule_files=meta["rule_files"],
         scripts=meta["scripts"],
     )
 

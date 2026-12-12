@@ -23,10 +23,21 @@ jobs:
       - name: Validate distribution
         shell: pwsh
         run: |
-          Expand-Archive dist/dev-env-manager-v1.0.1.zip -DestinationPath "$env:RUNNER_TEMP/skill"
+          Expand-Archive dist/dev-env-manager-v1.1.0.zip -DestinationPath "$env:RUNNER_TEMP/skill"
           python "$env:RUNNER_TEMP/skill/dev-env-manager/scripts/devenv.py" --version
           python -m pip install .
           devenv --version
+  skills-cli:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - run: python -B tests/skills_cli.py
   install:
     if: github.event_name != 'pull_request'
     runs-on: windows-latest

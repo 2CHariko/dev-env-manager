@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dev-env-manager"
-version = "1.0.1"
-description = "Windows workspace and SDK manager for developers and Codex"
+version = "1.1.0"
+description = "Windows workspace and SDK manager for developers and AI agents"
 requires-python = ">=3.11"
 license = {file = "LICENSE"}
 dependencies = []

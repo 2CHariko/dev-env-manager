@@ -46,12 +46,28 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("action", choices=["build", "install", "update", "uninstall", "status"])
     p.add_argument("--apply", action="store_true")
+    p.add_argument(
+        "--target",
+        choices=["agents", "codex", "claude-code", "opencode", "gemini"],
+        default="agents",
+        help="Offline installation root. Prefer npx skills for multi-agent installs.",
+    )
+    p.add_argument("--skills-dir", type=Path, help="Explicit offline skills parent directory")
     args = p.parse_args()
     if args.action == "build":
         return build()
-    home = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
-    target = home / "skills" / NAME
-    if target.exists() and (target.lstat().st_file_attributes & 1024):
+    user = Path.home()
+    roots = {
+        "agents": user / ".agents",
+        "codex": Path(os.environ.get("CODEX_HOME", user / ".codex")),
+        "claude-code": Path(os.environ.get("CLAUDE_CONFIG_DIR", user / ".claude")),
+        "opencode": Path(os.environ.get("XDG_CONFIG_HOME", user / ".config")) / "opencode",
+        "gemini": user / ".gemini",
+    }
+    parent = (args.skills_dir or roots[args.target] / "skills").absolute()
+    home = parent.parent
+    target = parent / NAME
+    if os.path.lexists(target) and (target.lstat().st_file_attributes & 1024):
         raise SystemExit("Linked skill: manage the link manually")
     old = target / "scripts/dev_env_manager/__init__.py"
     print(
@@ -64,6 +80,15 @@ def main():
     )
     if not args.apply or args.action == "status":
         return
+    lock = user / ".agents/.skill-lock.json"
+    if target.exists() and lock.is_file():
+        import json
+
+        if (
+            NAME in json.loads(lock.read_text(encoding="utf-8-sig")).get("skills", {})
+            and parent == user / ".agents/skills"
+        ):
+            raise SystemExit("Managed by Skills CLI. Use npx skills update or remove.")
     if target.exists() and (not old.is_file() or args.action == "install"):
         raise SystemExit("Target exists. Check status before update.")
     if not target.exists() and args.action != "install":

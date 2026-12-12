@@ -9,7 +9,7 @@ import traceback
 from pathlib import Path
 
 from . import __version__, actions, config, providers, storage
-from .core import Context, atomic, check, encoded, signature
+from .core import Context, atomic, check, encoded, signature, writer_lock
 from .detect import inventory
 from .environment import choose, shell
 
@@ -86,6 +86,15 @@ def workspace(c, plan):
 
 
 def run(a):
+    if a.apply or a.cmd == "apply" or (a.cmd == "run" and a.auto):
+        root, _ = config.locate(a.workspace, a.project)
+        a.workspace = str(root)
+        with writer_lock(root):
+            return dispatch(a)
+    return dispatch(a)
+
+
+def dispatch(a):
     interactive = a.review_licenses
     if interactive and (
         a.json or a.cmd not in ("apply", "install", "update") or not (a.apply or a.cmd == "apply")
@@ -230,7 +239,8 @@ def run(a):
             )
         return output(a.output, dict(preview=True, plan=plan, **({"licenses": info} if info else {})))
     if cmd == "workspace":
-        return workspace(c, plan)
+        with writer_lock(config.HOME):
+            return workspace(c, plan)
     with c.transaction(plan):
         result = actions.apply(c, plan)
     return dict(id=c.id, status="done", result=result)
