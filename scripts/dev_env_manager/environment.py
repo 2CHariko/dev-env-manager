@@ -2,6 +2,7 @@ import os
 import re
 import shlex
 import shutil
+import sys
 from pathlib import Path
 
 from .config import expand, read_json
@@ -82,7 +83,27 @@ def choose(ctx, rows):
             if name in EXE and not isolated and cfg["policy"]["allow_system_tools"]
             else None
         )
-        if system and (mode == "system" or (not candidates and name in req and requested == "latest")):
+        if (
+            name == "python"
+            and not isolated
+            and cfg["policy"]["allow_system_tools"]
+            and not candidates
+            and match(platform_version := sys.version.split()[0], requested)
+        ):
+            candidates = [
+                dict(
+                    tool=name,
+                    path=str(Path(sys.executable).parent),
+                    version=platform_version,
+                    exe=Path(sys.executable).name,
+                    managed=False,
+                )
+            ]
+        if system and (
+            mode == "system"
+            and not candidates
+            or (not candidates and name in req and requested == "latest")
+        ):
             if requested != "latest":
                 issues.append(f"{name}: system version not verified against {requested}")
                 continue

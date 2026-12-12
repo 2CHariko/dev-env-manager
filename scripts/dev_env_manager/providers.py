@@ -24,6 +24,23 @@ def numeric(s):
 def match(v, request):
     if request in ("latest", "stable", "*", ""):
         return True
+    if request.startswith((">", "<", "=", "!")):
+        actual = (numeric(v.split("+")[0]) + (0, 0, 0, 0))[:4]
+        for part in request.split(","):
+            item = re.fullmatch(r"(>=|<=|!=|==|>|<)\s*(\d+(?:\.\d+){0,3})", part.strip())
+            if not item:
+                return False
+            limit = (numeric(item[2]) + (0, 0, 0, 0))[:4]
+            if not {
+                ">=": actual >= limit,
+                "<=": actual <= limit,
+                "==": actual == limit,
+                "!=": actual != limit,
+                ">": actual > limit,
+                "<": actual < limit,
+            }[item[1]]:
+                return False
+        return True
     return v == request or v.startswith(request + ".") or v.startswith(request + "+")
 
 

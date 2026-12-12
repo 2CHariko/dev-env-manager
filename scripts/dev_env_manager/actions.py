@@ -268,7 +268,7 @@ def make(c):
         env["install"] = [
             install_plan(c, k, w)
             for k, w in env["missing"].items()
-            if re.fullmatch(r"[\d.]+|latest|stable", w) and not c.net["offline"]
+            if re.fullmatch(r"[\d.]+|latest|stable|[<>=!\d., ]+", w) and not c.net["offline"]
         ]
         return env
     if cmd == "migrate":
@@ -287,7 +287,7 @@ def make(c):
             raise ValueError("Specify --source")
         if v == "latest":
             raise ValueError("Migration requires exact version")
-        src = check(Path(a.source).absolute())
+        src = check(Path(a.source).absolute()).resolve(strict=True)
         dst = check(c.target(api.safe(t), api.safe(v)))
         if (
             not src.is_relative_to(c.project)

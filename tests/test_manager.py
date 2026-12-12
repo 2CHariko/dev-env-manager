@@ -80,7 +80,7 @@ class Workspace(unittest.TestCase):
         self.init()
         base = self.tool()
         self.cli("register", "demo", "1", base, "--exe", "demo.exe", "--apply")
-        self.assertIn(str(base), self.cli("env")["PATH"])
+        self.assertIn(str(base.resolve()), self.cli("env")["PATH"])
         with self.assertRaises(ValueError):
             self.cli("remove", "demo", "1", "--apply")
         self.cli("setup", "--apply")
@@ -211,6 +211,12 @@ class Workspace(unittest.TestCase):
         self.assertFalse(folder.exists())
         self.cli("rollback", op["id"], "--apply")
         self.assertTrue((folder / "example.class").exists())
+
+    def test_constraints(self):
+        self.assertTrue(providers.match("3.11.4", ">=3.11,<3.12"))
+        self.assertFalse(providers.match("3.10.1", ">=3.11"))
+        (self.project / "pyproject.toml").write_text('[project]\nrequires-python=">=3.11"')
+        self.assertNotIn("python", self.cli("doctor")["missing"])
 
     def test_record(self):
         self.init()
