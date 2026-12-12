@@ -133,9 +133,12 @@ def preflight(c, plan, interactive):
         "ANDROID_HOME": str(home.parents[1]),
         "ANDROID_SDK_ROOT": str(home.parents[1]),
     }
+    # Legacy Windows console code pages may not represent the SDK path.
+    encoding = sys.stdout.encoding or "utf-8"
+    display_path = str(home.parents[1]).encode(encoding, "backslashreplace").decode(encoding)
     print(
         "SDK:",
-        home.parents[1],
+        display_path,
         "\nPending for this request:",
         ", ".join(x["id"] for x in info["pending"]),
     )
