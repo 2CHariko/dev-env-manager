@@ -1,5 +1,11 @@
 # Changes
 
+## 1.2.1
+
+- Keep independent `.dev` workspaces isolated from `global_dev/config.toml` so tool versions pinned in the global store do not trigger false missing-tool errors in independent or uninitialized workspaces; share cross-store defaults via `~/.dev-env-manager/config.toml`.
+- Normalize Windows 8.3 short paths in `same_path` and `global init`.
+- Report `scope`, `dev`, `initialized`, and an actionable `hint` in `config`/`doctor` when `--workspace` targets an uninitialized `.dev` while an ancestor or global `.dev` is available, and update `SKILL.md` guidance accordingly.
+
 ## 1.2.0
 
 - Support a global default `.dev` directory alongside independent per-workspace `.dev` directories via `global`, `global use`, `global init`, `global clear`, `--global`, and `DEVENV_GLOBAL_DEV`.

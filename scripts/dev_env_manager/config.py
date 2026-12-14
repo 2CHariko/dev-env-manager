@@ -67,7 +67,7 @@ def state():
 
 
 def same_path(a, b):
-    return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
+    return os.path.normcase(str(Path(a).resolve())) == os.path.normcase(str(Path(b).resolve()))
 
 
 def global_dev_path():
@@ -171,21 +171,13 @@ def load(root, proj, sets=(), dev=None):
     dev = dev or (root / ".dev")
     cfg = tomllib.loads(DEFAULT)
     orig = {}
-    gdev = global_dev_path()
-    sources = [(HOME / "config.toml", False)]
-    if gdev is not None and not same_path(gdev, dev):
-        sources.append((gdev / "config.toml", True))
-    sources.append((dev / "config.toml", False))
-    sources.append((proj / ".dev-env.toml", False))
     seen = set()
-    for path, inherited_global in sources:
-        norm = os.path.normcase(os.path.abspath(path))
+    for path in [HOME / "config.toml", dev / "config.toml", proj / ".dev-env.toml"]:
+        norm = os.path.normcase(str(Path(path).resolve()))
         if norm in seen:
             continue
         seen.add(norm)
         extra = read(path)
-        if inherited_global and "paths" in extra:
-            extra = {k: v for k, v in extra.items() if k != "paths"}
         if path.name == ".dev-env.toml" and set(extra) & {"paths", "network", "policy", "cleanup"}:
             raise ValueError("Project cannot change host policy")
         merge(cfg, extra, orig, str(path))

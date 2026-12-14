@@ -411,7 +411,9 @@ except TimeoutError:
         self.assertIsNone(cleared["global_dev"])
         self.assertTrue((self.root / ".dev/registry.db").is_file())
 
-    def test_independent_dev_inherits_global_without_paths_collision(self):
+    def test_independent_dev_isolation_and_user_defaults(self):
+        config.HOME.mkdir(parents=True, exist_ok=True)
+        (config.HOME / "config.toml").write_text('[network]\nmirror = "https://mirror.example/"\n')
         gdir = self.root.parent / "global_store"
         custom_sdk = self.root.parent / "shared_sdk_dir"
         init_res = run(
@@ -423,22 +425,32 @@ except TimeoutError:
                     "--set",
                     "versions.java=21",
                     "--set",
-                    "network.mirror=https://mirror.example/",
-                    "--set",
                     f"paths.sdk={custom_sdk}",
                     "--apply",
                 ]
             )
         )
         self.assertEqual(Path(init_res["global_dev"]), (gdir / ".dev").resolve())
+        uninit = self.root.parent / "uninit_proj"
+        uninit.mkdir()
+        ucfg = run(parse(["config", "--workspace", str(uninit), "--project", str(uninit)]))
+        self.assertFalse(ucfg["initialized"])
+        self.assertNotIn("java", ucfg["config"]["versions"])
+        self.assertIn(str((gdir / ".dev").resolve()), ucfg["hint"])
+        udoc = run(parse(["doctor", "--workspace", str(uninit), "--project", str(uninit)]))
+        self.assertFalse(udoc["initialized"])
+        self.assertFalse(udoc["issues"])
+        self.assertIn(str((gdir / ".dev").resolve()), udoc["hint"])
         indep = self.root.parent / "independent_proj"
         indep.mkdir()
         run(parse(["init", "--project", str(indep), "--apply"]))
         self.assertTrue((indep / ".dev/registry.db").is_file())
         cfg = run(parse(["config", "--project", str(indep)]))
         self.assertEqual(cfg["scope"], "workspace")
+        self.assertTrue(cfg["initialized"])
+        self.assertNotIn("hint", cfg)
         self.assertEqual(cfg["dev"], (indep / ".dev").resolve())
-        self.assertEqual(cfg["config"]["versions"]["java"], "21")
+        self.assertNotIn("java", cfg["config"]["versions"])
         self.assertEqual(cfg["config"]["network"]["mirror"], "https://mirror.example/")
         self.assertEqual(cfg["paths"]["sdk"], (indep / ".dev/sdk").resolve())
         run(parse(["config", "set", "versions.java=17", "--project", str(indep), "--apply"]))
@@ -447,8 +459,10 @@ except TimeoutError:
         )
         gcfg = run(parse(["config", "--project", str(indep), "--global"]))
         self.assertEqual(gcfg["scope"], "global")
+        self.assertTrue(gcfg["initialized"])
         self.assertEqual(gcfg["config"]["versions"]["java"], "21")
-        self.assertEqual(gcfg["paths"]["sdk"], custom_sdk.resolve())
+        self.assertEqual(gcfg["config"]["network"]["mirror"], "https://mirror.example/")
+        self.assertEqual(gcfg["paths"]["sdk"].resolve(), custom_sdk.resolve())
         indep2 = self.root.parent / "independent_plan"
         indep2.mkdir()
         plan = indep2 / "init.json"

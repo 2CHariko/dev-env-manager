@@ -19,7 +19,7 @@ npx skills list -g
 
 ## 离线安装与独立 CLI
 
-从同一发行版下载 ZIP 和 SHA256SUMS.txt，用 `Get-FileHash .\dev-env-manager-v1.2.0.zip -Algorithm SHA256` 核对摘要。解压并在 dev-env-manager 目录打开 PowerShell。
+从同一发行版下载 ZIP 和 SHA256SUMS.txt，用 `Get-FileHash .\dev-env-manager-v1.2.1.zip -Algorithm SHA256` 核对摘要。解压并在 dev-env-manager 目录打开 PowerShell。
 
 ```powershell
 python scripts/skill.py install --apply

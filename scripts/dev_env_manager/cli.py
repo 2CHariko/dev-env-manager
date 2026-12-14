@@ -187,7 +187,7 @@ def handle_global(a):
         dev = Path(a.workspace).absolute() / ".dev"
     else:
         dev = (config.HOME / ".dev").absolute()
-    dev = check(dev)
+    dev = check(dev).resolve()
     cfg, _ = config.load(dev.parent, dev.parent, a.set, dev)
     paths = config.paths(dev.parent, dev.parent, cfg, dev)
     plan = dict(
@@ -223,6 +223,24 @@ def run(a):
     return dispatch(a)
 
 
+def dev_hint(c):
+    if (c.dev / "registry.db").is_file() or not c.args.workspace:
+        return None
+    alt = next(
+        (x / ".dev" for x in [c.project, *c.project.parents] if (x / ".dev/registry.db").is_file()),
+        None,
+    )
+    if alt is None:
+        gdev = config.global_dev_path()
+        if gdev is not None and (gdev / "registry.db").is_file():
+            alt = gdev
+    if alt is not None and not config.same_path(alt, c.dev):
+        return (
+            f"Workspace .dev is not initialized. Omit --workspace to use {alt}, or run init --apply."
+        )
+    return None
+
+
 def dispatch(a, resolved=None):
     interactive = a.review_licenses
     if interactive and (
@@ -238,15 +256,19 @@ def dispatch(a, resolved=None):
     if cmd == "config" and items[:1] != ["set"]:
         if c.net.get("proxy"):
             c.net["proxy"] = "***"
-        return dict(
+        info = dict(
             config=c.cfg,
             origins=c.orig,
             paths=c.paths,
             trusted=c.trusted,
             scope=c.scope,
             dev=c.dev,
+            initialized=(c.dev / "registry.db").is_file(),
             global_dev=config.global_dev_path(),
         )
+        if hint := dev_hint(c):
+            info["hint"] = hint
+        return info
     if cmd == "scan":
         return output(a.output, inventory(c.root, excluded))
     if cmd in ("storage", "report"):
@@ -286,6 +308,11 @@ def dispatch(a, resolved=None):
             return shell(e["env"], a.shell) if a.shell else e["env"]
         if cmd == "doctor":
             e.pop("env")
+            e["scope"] = c.scope
+            e["dev"] = str(c.dev)
+            e["initialized"] = (c.dev / "registry.db").is_file()
+            if hint := dev_hint(c):
+                e["hint"] = hint
             return e
         if not a.child:
             raise ValueError("run -- PROGRAM [args]")

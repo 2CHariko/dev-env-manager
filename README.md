@@ -19,7 +19,7 @@ Upgrading from 1.0.x? Check the new copy with `python scripts/devenv.py --versio
 
 ## Offline installation and standalone CLI
 
-Download the Skill ZIP and SHA256SUMS.txt from the same release. Compare the digest with `Get-FileHash .\dev-env-manager-v1.2.0.zip -Algorithm SHA256`. Extract it and open PowerShell in the extracted dev-env-manager folder.
+Download the Skill ZIP and SHA256SUMS.txt from the same release. Compare the digest with `Get-FileHash .\dev-env-manager-v1.2.1.zip -Algorithm SHA256`. Extract it and open PowerShell in the extracted dev-env-manager folder.
 
 ```powershell
 python scripts/skill.py install --apply

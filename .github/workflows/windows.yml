@@ -23,7 +23,7 @@ jobs:
       - name: Validate distribution
         shell: pwsh
         run: |
-          Expand-Archive dist/dev-env-manager-v1.2.0.zip -DestinationPath "$env:RUNNER_TEMP/skill"
+          Expand-Archive dist/dev-env-manager-v1.2.1.zip -DestinationPath "$env:RUNNER_TEMP/skill"
           python "$env:RUNNER_TEMP/skill/dev-env-manager/scripts/devenv.py" --version
           python -m pip install .
           devenv --version
