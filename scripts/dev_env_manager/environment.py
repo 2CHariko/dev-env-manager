@@ -34,7 +34,7 @@ def choose(ctx, rows):
     issues = []
     missing = {}
     local = p / ".dev-local"
-    variables = {"workspace": ctx.root, "project": p, **ctx.paths}
+    variables = {"workspace": ctx.root, "project": p, "dev": ctx.dev, **ctx.paths}
     for name, x in cfg["custom_tools"].items():
         if x.get("enabled", True):
             base = (p / expand(x["path"], variables)).resolve()

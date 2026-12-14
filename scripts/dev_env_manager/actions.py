@@ -204,6 +204,24 @@ def snapshots(c):
     }
 
 
+def combine_dict(d, x):
+    for k, z in x.items():
+        if isinstance(z, dict):
+            combine_dict(d.setdefault(k, {}), z)
+        else:
+            d[k] = z
+
+
+def init_dev(c, sets=()):
+    for path in [*c.paths.values(), *(c.dev / n for n in ("logs", "reports", "plans"))]:
+        check(path).mkdir(parents=True, exist_ok=True)
+    if not (c.dev / "config.toml").exists():
+        initial = {"schema_version": 1}
+        for spec in sets:
+            combine_dict(initial, config.override(spec))
+        c.write(c.dev / "config.toml", config.dump(initial).encode())
+
+
 def make(c):
     a = c.args
     cmd = a.cmd
@@ -211,7 +229,7 @@ def make(c):
     t = args[0] if args else ""
     v = args[1] if len(args) > 1 else "latest"
     if cmd == "init":
-        return dict(create=[str(c.dev), *map(str, c.paths.values())])
+        return dict(dev=str(c.dev), scope=c.scope, create=[str(c.dev), *map(str, c.paths.values())])
     if cmd == "workspace":
         if t not in ("add", "use", "trust", "untrust"):
             raise ValueError("Expected add/use/trust/untrust")
@@ -220,17 +238,9 @@ def make(c):
         if t != "set":
             raise ValueError("config set KEY=VALUE")
         new = config.read(c.dev / "config.toml")
-        config.load(c.root, c.project, [v])
-
-        def combine(d, x):
-            for k, z in x.items():
-                if isinstance(z, dict):
-                    combine(d.setdefault(k, {}), z)
-                else:
-                    d[k] = z
-
-        combine(new, config.override(v))
-        return dict(key=v.split("=")[0], change=signature(new))
+        config.load(c.root, c.project, [v], c.dev)
+        combine_dict(new, config.override(v))
+        return dict(key=v.split("=")[0], target=str(c.dev / "config.toml"), change=signature(new))
     if cmd == "register":
         r = row(t, v, Path(args[2]).resolve(strict=True), exe=a.exe)
         if not (Path(r["path"]) / r["exe"]).is_file():
@@ -361,7 +371,8 @@ def make(c):
         if not re.fullmatch("[a-f0-9]{32}", t):
             raise ValueError("Bad operation id")
         rec = config.read_json(c.internal / (t + ".json"))
-        if rec.get("status") not in ("done", "pending") or rec.get("root") != str(c.root):
+        rec_dev = rec.get("dev") or (str(Path(rec["root"]) / ".dev") if rec.get("root") else "")
+        if rec.get("status") not in ("done", "pending") or not rec_dev or not config.same_path(rec_dev, c.dev):
             raise ValueError("Unknown operation")
         if c.query("select 1 from operations where id=? and status='rolled back'", (t,)):
             raise ValueError("Already rolled back")
@@ -405,12 +416,7 @@ def apply(c, plan):
     if "before" in plan and snapshots(c) != plan["before"]:
         raise ValueError("Project files changed")
     if cmd == "init":
-        for path in [*c.paths.values(), *(c.dev / n for n in ("logs", "reports", "plans"))]:
-            check(path).mkdir(parents=True, exist_ok=True)
-        if not (c.dev / "config.toml").exists():
-            c.write(
-                c.dev / "config.toml", config.dump(c.cfg).encode() if a.set else config.DEFAULT.encode()
-            )
+        init_dev(c, a.set)
     elif cmd == "config":
         p = c.dev / "config.toml"
         new = config.read(p)
@@ -532,7 +538,7 @@ def apply(c, plan):
             cfg = config.read(c.dev / "config.toml")
             cfg["sharing"] = plan["sharing"]
             c.write(c.dev / "config.toml", config.dump(cfg).encode())
-            config.load(c.root, c.project)
+            config.load(c.root, c.project, dev=c.dev)
             for relative, pins in plan["projects"].items():
                 dest = check(c.root / relative)
                 if not dest.is_relative_to(c.root) or not dest.is_dir():

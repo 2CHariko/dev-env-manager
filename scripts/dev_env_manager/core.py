@@ -41,6 +41,11 @@ def key(root):
     return signature(str(root).casefold())[:24]
 
 
+def lock_target(dev):
+    p = Path(os.path.abspath(dev))
+    return p.parent if p.name.lower() == ".dev" else p
+
+
 @contextlib.contextmanager
 def writer_lock(root, timeout_ms=15000):
     """Serialize planning and writes across agent processes in this Windows session."""
@@ -70,18 +75,22 @@ def writer_lock(root, timeout_ms=15000):
 
 
 class Context:
-    def __init__(self, a):
+    def __init__(self, a, resolved=None):
         self.args = a
-        self.root, self.project = config.locate(a.workspace, a.project)
-        self.dev = self.root / ".dev"
+        if resolved is None:
+            allow_global = a.cmd != "init"
+            resolved = config.resolve(
+                a.workspace, a.project, getattr(a, "global_", False), allow_global
+            )
+        self.root, self.project, self.dev, self.scope = resolved
         self.dbfile = self.dev / "registry.db"
-        self.cfg, self.orig = config.load(self.root, self.project, a.set)
+        self.cfg, self.orig = config.load(self.root, self.project, a.set, self.dev)
         if a.offline:
             self.cfg["network"]["offline"] = True
-        self.paths = config.paths(self.root, self.project, self.cfg)
+        self.paths = config.paths(self.root, self.project, self.cfg, self.dev)
         self.net = self.cfg["network"]
         self.home = config.HOME
-        self.internal = self.home / "operations" / key(self.root)
+        self.internal = self.home / "operations" / key(lock_target(self.dev))
         self.trusted = str(self.root) in config.state().get("trusted", [])
         self.id = uuid.uuid4().hex
         self.undo = []
@@ -149,7 +158,15 @@ class Context:
     def journal(self, status):
         atomic(
             self.internal / (self.id + ".json"),
-            encoded(dict(id=self.id, root=str(self.root), status=status, undo=self.undo)),
+            encoded(
+                dict(
+                    id=self.id,
+                    root=str(self.root),
+                    dev=str(self.dev),
+                    status=status,
+                    undo=self.undo,
+                )
+            ),
         )
 
     def reverse(self, steps, sql=True):
@@ -200,10 +217,12 @@ class Context:
 
     @contextlib.contextmanager
     def transaction(self, plan):
-        if self.args.cmd != "init" and not self.dbfile.exists():
-            raise ValueError("Run init --apply first")
+        if self.args.cmd not in ("init", "global") and not self.dbfile.exists():
+            raise ValueError(
+                "Run global init --apply first" if self.scope == "global" else "Run init --apply first"
+            )
         check(self.dbfile)
-        self.dev.mkdir(exist_ok=True)
+        self.dev.mkdir(parents=True, exist_ok=True)
         with contextlib.closing(sqlite3.connect(self.dbfile, timeout=10)) as db:
             self.db = db
             db.execute("pragma trusted_schema=off")

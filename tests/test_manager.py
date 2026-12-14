@@ -378,3 +378,93 @@ except TimeoutError:
     def test_shell(self):
         for kind in ["powershell", "bash", "cmd"]:
             self.assertIn("PATH", self.cli("env", "--shell", kind))
+
+    def test_global_use_and_fallback(self):
+        self.init()
+        base = self.tool()
+        self.cli("register", "demo", "1", base, "--exe", "demo.exe", "--apply")
+        self.cli("config", "set", "versions.demo=1", "--apply")
+        preview = run(parse(["global", "use", str(self.root)]))
+        self.assertTrue(preview["preview"])
+        self.assertEqual(preview["plan"]["tools"], 1)
+        self.assertEqual(len(preview["plan"]["outside_dev_tools"]), 1)
+        self.assertIsNone(run(parse(["global"]))["global_dev"])
+        applied = run(parse(["global", "use", str(self.root / ".dev"), "--apply"]))
+        self.assertEqual(Path(applied["global_dev"]), (self.root / ".dev").resolve())
+        self.assertTrue(applied["initialized"])
+        outside = self.root.parent / "outside_app"
+        outside.mkdir()
+        cfg = run(parse(["config", "--project", str(outside)]))
+        self.assertEqual(cfg["scope"], "global")
+        self.assertEqual(cfg["dev"], (self.root / ".dev").resolve())
+        self.assertEqual(cfg["config"]["versions"]["demo"], "1")
+        self.assertIn(str(base.resolve()), run(parse(["env", "--project", str(outside)]))["PATH"])
+        (outside / ".dev-env.toml").write_text('[requires]\ndemo="1"')
+        op = run(parse(["setup", "--offline", "--project", str(outside), "--apply"]))
+        self.assertTrue((outside / ".dev-env.lock.json").is_file())
+        run(parse(["rollback", op["id"], "--project", str(outside), "--apply"]))
+        self.assertFalse((outside / ".dev-env.lock.json").exists())
+        self.cli("workspace", "trust", "--apply")
+        self.assertTrue(self.cli("config")["trusted"])
+        self.assertFalse(run(parse(["config", "--project", str(outside)]))["trusted"])
+        cleared = run(parse(["global", "clear", "--apply"]))
+        self.assertIsNone(cleared["global_dev"])
+        self.assertTrue((self.root / ".dev/registry.db").is_file())
+
+    def test_independent_dev_inherits_global_without_paths_collision(self):
+        gdir = self.root.parent / "global_store"
+        custom_sdk = self.root.parent / "shared_sdk_dir"
+        init_res = run(
+            parse(
+                [
+                    "global",
+                    "init",
+                    str(gdir),
+                    "--set",
+                    "versions.java=21",
+                    "--set",
+                    "network.mirror=https://mirror.example/",
+                    "--set",
+                    f"paths.sdk={custom_sdk}",
+                    "--apply",
+                ]
+            )
+        )
+        self.assertEqual(Path(init_res["global_dev"]), (gdir / ".dev").resolve())
+        indep = self.root.parent / "independent_proj"
+        indep.mkdir()
+        run(parse(["init", "--project", str(indep), "--apply"]))
+        self.assertTrue((indep / ".dev/registry.db").is_file())
+        cfg = run(parse(["config", "--project", str(indep)]))
+        self.assertEqual(cfg["scope"], "workspace")
+        self.assertEqual(cfg["dev"], (indep / ".dev").resolve())
+        self.assertEqual(cfg["config"]["versions"]["java"], "21")
+        self.assertEqual(cfg["config"]["network"]["mirror"], "https://mirror.example/")
+        self.assertEqual(cfg["paths"]["sdk"], (indep / ".dev/sdk").resolve())
+        run(parse(["config", "set", "versions.java=17", "--project", str(indep), "--apply"]))
+        self.assertEqual(
+            run(parse(["config", "--project", str(indep)]))["config"]["versions"]["java"], "17"
+        )
+        gcfg = run(parse(["config", "--project", str(indep), "--global"]))
+        self.assertEqual(gcfg["scope"], "global")
+        self.assertEqual(gcfg["config"]["versions"]["java"], "21")
+        self.assertEqual(gcfg["paths"]["sdk"], custom_sdk.resolve())
+        indep2 = self.root.parent / "independent_plan"
+        indep2.mkdir()
+        plan = indep2 / "init.json"
+        run(parse(["init", "--project", str(indep2), "--save-plan", str(plan)]))
+        run(parse(["apply", str(plan), "--project", str(indep2)]))
+        self.assertTrue((indep2 / ".dev/registry.db").is_file())
+        with patch.dict(os.environ, {"DEVENV_GLOBAL_DEV": str(self.root / ".dev")}):
+            self.assertEqual(
+                Path(run(parse(["global"]))["global_dev"]), (self.root / ".dev").resolve()
+            )
+
+    def test_global_default_init_and_storage(self):
+        res = run(parse(["global", "init", "--apply"]))
+        self.assertEqual(Path(res["global_dev"]), (config.HOME / ".dev").resolve())
+        self.assertTrue(res["initialized"])
+        data = run(parse(["storage", "--global"]))
+        self.assertIn("total", data)
+        with self.assertRaises(ValueError):
+            run(parse(["config", "--workspace", str(self.root), "--global"]))

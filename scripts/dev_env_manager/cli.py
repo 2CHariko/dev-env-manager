@@ -1,19 +1,21 @@
 import argparse
+import contextlib
 import json
 import os
 import platform
 import shutil
+import sqlite3
 import subprocess
 import sys
 import traceback
 from pathlib import Path
 
 from . import __version__, actions, config, providers, storage
-from .core import Context, atomic, check, encoded, signature, writer_lock
+from .core import Context, atomic, check, encoded, lock_target, signature, writer_lock
 from .detect import inventory
 from .environment import choose, shell
 
-COMMANDS = "init scan doctor list search install licenses register unregister update remove setup env run migrate storage clean config workspace export restore history apply rollback report".split()
+COMMANDS = "init scan doctor list search install licenses register unregister update remove setup env run migrate storage clean config workspace global export restore history apply rollback report".split()
 
 
 def parse(argv):
@@ -40,6 +42,7 @@ def parse(argv):
         "auto",
     ):
         cli.add_argument("--" + name, action="store_true")
+    cli.add_argument("--global", dest="global_", action="store_true")
     cli.add_argument("--component", action="append", default=[])
     cli.add_argument(
         "--review-licenses",
@@ -85,22 +88,148 @@ def workspace(c, plan):
     return state
 
 
+def global_status():
+    st = config.state()
+    env_val = os.environ.get("DEVENV_GLOBAL_DEV") or None
+    configured = st.get("global_dev")
+    eff = config.global_dev_path()
+    return dict(
+        global_dev=str(eff) if eff else None,
+        configured=configured,
+        env_override=env_val,
+        exists=bool(eff and eff.is_dir()),
+        initialized=bool(
+            eff and (eff / "config.toml").is_file() and (eff / "registry.db").is_file()
+        ),
+    )
+
+
+def inspect_dev_db(dev):
+    dbfile = dev / "registry.db"
+    if not dbfile.is_file():
+        return [], []
+    with contextlib.closing(sqlite3.connect(dbfile.as_uri() + "?mode=ro", uri=True)) as db:
+        db.execute("pragma trusted_schema=off")
+        tools = [json.loads(r[0]) for r in db.execute("select value from tools").fetchall()]
+        refs = [
+            dict(project=p, path=q) for p, q in db.execute("select project,path from refs").fetchall()
+        ]
+    return tools, refs
+
+
+def resolve_global_use_target(a):
+    if len(a.items) > 1:
+        raw = Path(a.items[1])
+    elif a.workspace:
+        raw = Path(a.workspace)
+    else:
+        proj = Path(a.project or ".").resolve(strict=True)
+        raw = next((x for x in [proj, *proj.parents] if (x / ".dev/config.toml").is_file()), proj)
+    raw = check(raw.resolve(strict=True))
+    if not raw.is_dir():
+        raise ValueError("Target is not a directory")
+    if (raw / "config.toml").is_file() or (raw / "registry.db").is_file():
+        return raw
+    candidate = check(raw / ".dev")
+    if (candidate / "config.toml").is_file() or (candidate / "registry.db").is_file():
+        return candidate
+    raise ValueError("Target is not an initialized .dev directory")
+
+
+def handle_global(a):
+    if a.review_licenses:
+        raise ValueError("--review-licenses requires Android components")
+    items = a.items
+    if not items:
+        return output(a.output, global_status())
+    if a.save_plan:
+        raise ValueError("Use global ... --apply")
+    op = items[0]
+    if op not in ("use", "init", "clear"):
+        raise ValueError("Expected use/init/clear")
+    prev = config.state().get("global_dev")
+    if op == "clear":
+        plan = dict(action="clear", previous=prev, global_dev=None)
+        if not a.apply:
+            return output(a.output, dict(preview=True, plan=plan))
+        with writer_lock(config.HOME / "workspaces.json"):
+            st = config.state()
+            st.pop("global_dev", None)
+            atomic(config.HOME / "workspaces.json", encoded(st))
+        return dict(action="clear", **global_status())
+    if op == "use":
+        dev = resolve_global_use_target(a)
+        tools, refs = inspect_dev_db(dev)
+        outside = [
+            dict(tool=r["tool"], version=r["version"], path=r["path"])
+            for r in tools
+            if not Path(r["path"]).resolve().is_relative_to(dev.resolve())
+        ]
+        plan = dict(
+            action="use",
+            global_dev=str(dev),
+            previous=prev,
+            tools=len(tools),
+            references=len(refs),
+            outside_dev_tools=outside,
+        )
+        if not a.apply:
+            return output(a.output, dict(preview=True, plan=plan))
+        with writer_lock(config.HOME / "workspaces.json"):
+            st = config.state()
+            st["global_dev"] = str(dev)
+            atomic(config.HOME / "workspaces.json", encoded(st))
+        return dict(action="use", **global_status())
+    if len(items) > 1:
+        raw = Path(items[1]).absolute()
+        dev = raw if raw.name.lower() == ".dev" else raw / ".dev"
+    elif a.workspace:
+        dev = Path(a.workspace).absolute() / ".dev"
+    else:
+        dev = (config.HOME / ".dev").absolute()
+    dev = check(dev)
+    cfg, _ = config.load(dev.parent, dev.parent, a.set, dev)
+    paths = config.paths(dev.parent, dev.parent, cfg, dev)
+    plan = dict(
+        action="init",
+        global_dev=str(dev),
+        previous=prev,
+        create=[str(dev), *map(str, paths.values())],
+    )
+    if not a.apply:
+        return output(a.output, dict(preview=True, plan=plan))
+    with writer_lock(lock_target(dev)):
+        c = Context(a, (dev.parent, dev.parent, dev, "global"))
+        with c.transaction(plan):
+            actions.init_dev(c, a.set)
+        with writer_lock(config.HOME / "workspaces.json"):
+            st = config.state()
+            st["global_dev"] = str(dev)
+            atomic(config.HOME / "workspaces.json", encoded(st))
+    return dict(id=c.id, status="done", action="init", **global_status())
+
+
 def run(a):
+    if a.cmd == "global":
+        return handle_global(a)
     if a.apply or a.cmd == "apply" or (a.cmd == "run" and a.auto):
-        root, _ = config.locate(a.workspace, a.project)
-        a.workspace = str(root)
-        with writer_lock(root):
-            return dispatch(a)
+        allow_global = a.cmd != "init"
+        if a.cmd == "apply" and a.items:
+            saved = config.read_json(Path(a.items[0]))
+            allow_global = saved.get("params", {}).get("cmd") != "init"
+        resolved = config.resolve(a.workspace, a.project, a.global_, allow_global)
+        with writer_lock(lock_target(resolved[2])):
+            return dispatch(a, resolved)
     return dispatch(a)
 
 
-def dispatch(a):
+def dispatch(a, resolved=None):
     interactive = a.review_licenses
     if interactive and (
         a.json or a.cmd not in ("apply", "install", "update") or not (a.apply or a.cmd == "apply")
     ):
         raise ValueError("--review-licenses requires an interactive component apply without --json")
-    c = Context(a)
+    c = Context(a, resolved)
     cmd = a.cmd
     items = a.items
     excluded = c.cfg["workspace"]["exclude"] + ([a.exclude] if a.exclude else [])
@@ -109,7 +238,15 @@ def dispatch(a):
     if cmd == "config" and items[:1] != ["set"]:
         if c.net.get("proxy"):
             c.net["proxy"] = "***"
-        return dict(config=c.cfg, origins=c.orig, paths=c.paths, trusted=c.trusted)
+        return dict(
+            config=c.cfg,
+            origins=c.orig,
+            paths=c.paths,
+            trusted=c.trusted,
+            scope=c.scope,
+            dev=c.dev,
+            global_dev=config.global_dev_path(),
+        )
     if cmd == "scan":
         return output(a.output, inventory(c.root, excluded))
     if cmd in ("storage", "report"):
@@ -119,7 +256,8 @@ def dispatch(a):
             data = config.read_json(Path(a.from_scan))
         else:
             cache = dict(c.query("select k,val from hashes")) if a.deep else {}
-            data = storage.scan(c.root, a.deep, int(a.min_mib * storage.M), cache, excluded)
+            scan_root = c.dev if (a.global_ and not a.project) else c.root
+            data = storage.scan(scan_root, a.deep, int(a.min_mib * storage.M), cache, excluded)
         data["history"] = [x[0] for x in c.query("select bytes from scans order by ts")]
         data["tools"] = c.rows()
         data["warnings"] = []
@@ -179,11 +317,17 @@ def dispatch(a):
         return {"output": a.output}
     if cmd == "apply":
         saved = config.read_json(Path(items[0]))
-        if saved["root"] != str(c.root) or saved["project"] != str(c.project):
+        saved_dev = saved.get("dev") or str(Path(saved["root"]) / ".dev")
+        if (
+            saved["root"] != str(c.root)
+            or saved["project"] != str(c.project)
+            or not config.same_path(saved_dev, c.dev)
+        ):
             raise ValueError("Plan context mismatch")
         if saved.get("preview") is None:
             raise ValueError("Missing preview")
         a = argparse.Namespace(**saved["params"])
+        a.global_ = getattr(a, "global_", False)
         if (
             a.cmd
             not in "init workspace register unregister install update remove clean migrate setup restore rollback".split()
@@ -194,7 +338,11 @@ def dispatch(a):
         a.output = None
         c = Context(a)
         cmd = a.cmd
-        if saved["root"] != str(c.root) or saved["project"] != str(c.project):
+        if (
+            saved["root"] != str(c.root)
+            or saved["project"] != str(c.project)
+            or not config.same_path(saved_dev, c.dev)
+        ):
             raise ValueError("Plan context changed")
         plan = actions.make(c)
         if signature(saved["preview"]) != signature(plan) or saved["hash"] != signature(
@@ -233,13 +381,14 @@ def dispatch(a):
                     params=vars(a),
                     root=str(c.root),
                     project=str(c.project),
+                    dev=str(c.dev),
                     hash=signature([vars(a), plan, c.cfg]),
                     preview=plan,
                 ),
             )
         return output(a.output, dict(preview=True, plan=plan, **({"licenses": info} if info else {})))
     if cmd == "workspace":
-        with writer_lock(config.HOME):
+        with writer_lock(config.HOME / "workspaces.json"):
             return workspace(c, plan)
     with c.transaction(plan):
         result = actions.apply(c, plan)

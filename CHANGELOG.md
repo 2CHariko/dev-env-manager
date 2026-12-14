@@ -1,5 +1,11 @@
 # Changes
 
+## 1.2.0
+
+- Support a global default `.dev` directory alongside independent per-workspace `.dev` directories via `global`, `global use`, `global init`, `global clear`, `--global`, and `DEVENV_GLOBAL_DEV`.
+- Automatically fall back to the configured global `.dev` for projects outside any initialized workspace while keeping `init` independent, `trusted` scoped per project/workspace, and writer locks keyed by `.dev` directory.
+- Write minimal `.dev/config.toml` files on `init` so independent workspaces inherit user and global `.dev` defaults (excluding `[paths]` to avoid registry collisions).
+
 ## 1.1.0
 
 - Install globally with Vercel Skills CLI or use the offline installer with a selectable skill directory.

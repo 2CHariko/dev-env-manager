@@ -1,11 +1,15 @@
 # CLI reference / 命令速查
 
-Use devenv after installing from source or substitute python scripts/devenv.py. Paths below are examples. Quote paths containing spaces. All commands accept --workspace ROOT, --project DIR, --json, --verbose, --offline and repeated --set KEY=VALUE. Errors exit 1. Run returns the child exit code. When using run, put all manager options before --.
+Use devenv after installing from source or substitute python scripts/devenv.py. Paths below are examples. Quote paths containing spaces. All commands accept --workspace ROOT, --project DIR, --global, --json, --verbose, --offline and repeated --set KEY=VALUE. Errors exit 1. Run returns the child exit code. When using run, put all manager options before --.
 
-以下命令使用示例路径。默认工作区为最近包含 .dev/config.toml 的祖先目录，其次为当前已选工作区或当前目录。显式 --workspace 优先。指定 --output 或 --save-plan 时只创建新文件。写入类命令添加 --apply 才执行。保存的计划包含本机信息，请在原工作区复核后执行。
+以下命令使用示例路径。默认工作区为最近包含 .dev/config.toml 的祖先目录，其次为全局默认 .dev（通过 global use/init 或 DEVENV_GLOBAL_DEV 配置），再其次为当前已选工作区或当前目录。显式 --workspace 或 --global 优先。指定 --output 或 --save-plan 时只创建新文件。写入类命令添加 --apply 才执行。保存的计划包含本机信息，请在原工作区复核后执行。
 
 ```powershell
 devenv init --workspace D:\Projects --apply
+devenv global
+devenv global use D:\Projects\.dev --apply
+devenv global init D:\DevGlobal\.dev --apply
+devenv global clear --apply
 devenv workspace add --workspace D:\Projects --apply
 devenv workspace use --workspace D:\Projects --apply
 devenv workspace

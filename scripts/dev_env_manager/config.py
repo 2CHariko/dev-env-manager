@@ -66,20 +66,50 @@ def state():
     return read_json(HOME / "workspaces.json")
 
 
-def locate(w, p):
+def same_path(a, b):
+    return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
+
+
+def global_dev_path():
+    raw = os.environ.get("DEVENV_GLOBAL_DEV") or state().get("global_dev")
+    return Path(raw).resolve() if raw else None
+
+
+def resolve(w, p, use_global=False, allow_global=True):
+    if w and use_global:
+        raise ValueError("Cannot combine --workspace and --global")
     proj = Path(p or ".").resolve(strict=True)
+    if not proj.is_dir():
+        raise ValueError("Project outside workspace")
+    gdev = global_dev_path()
+    if use_global:
+        if gdev is None:
+            raise ValueError("Global .dev is not configured. Run global init or global use first.")
+        return proj, proj, gdev, "global"
     if w:
-        root = Path(w)
-    else:
-        root = next(
-            (x for x in [proj, *proj.parents] if (x / ".dev/config.toml").is_file()),
-            Path(state().get("active", proj)),
-        )
-    root = root.resolve(strict=True)
+        root = Path(w).resolve(strict=True)
+        if not p and not proj.is_relative_to(root):
+            proj = root
+        if not root.is_dir() or not proj.is_dir() or not proj.is_relative_to(root):
+            raise ValueError("Project outside workspace")
+        return root, proj, root / ".dev", "workspace"
+    hit = next((x for x in [proj, *proj.parents] if (x / ".dev/config.toml").is_file()), None)
+    if hit is not None:
+        return hit, proj, hit / ".dev", "workspace"
+    if gdev is not None:
+        if allow_global:
+            return proj, proj, gdev, "global"
+        return proj, proj, proj / ".dev", "workspace"
+    root = Path(state().get("active", proj)).resolve(strict=True)
     if not p and not proj.is_relative_to(root):
         proj = root
     if not root.is_dir() or not proj.is_dir() or not proj.is_relative_to(root):
         raise ValueError("Project outside workspace")
+    return root, proj, root / ".dev", "workspace"
+
+
+def locate(w, p):
+    root, proj, _, _ = resolve(w, p)
     return root, proj
 
 
@@ -137,11 +167,25 @@ def dump(obj):
     return "\n".join(lines) + "\n"
 
 
-def load(root, proj, sets=()):
+def load(root, proj, sets=(), dev=None):
+    dev = dev or (root / ".dev")
     cfg = tomllib.loads(DEFAULT)
     orig = {}
-    for path in [HOME / "config.toml", root / ".dev/config.toml", proj / ".dev-env.toml"]:
+    gdev = global_dev_path()
+    sources = [(HOME / "config.toml", False)]
+    if gdev is not None and not same_path(gdev, dev):
+        sources.append((gdev / "config.toml", True))
+    sources.append((dev / "config.toml", False))
+    sources.append((proj / ".dev-env.toml", False))
+    seen = set()
+    for path, inherited_global in sources:
+        norm = os.path.normcase(os.path.abspath(path))
+        if norm in seen:
+            continue
+        seen.add(norm)
         extra = read(path)
+        if inherited_global and "paths" in extra:
+            extra = {k: v for k, v in extra.items() if k != "paths"}
         if path.name == ".dev-env.toml" and set(extra) & {"paths", "network", "policy", "cleanup"}:
             raise ValueError("Project cannot change host policy")
         merge(cfg, extra, orig, str(path))
@@ -185,12 +229,13 @@ def expand(s, variables):
     return re.sub(r"\$\{(\w+)\}", lambda m: str(variables[m[1]]), s)
 
 
-def paths(root, proj, cfg):
-    variables = {"workspace": root, "project": proj, "home": Path.home()}
+def paths(root, proj, cfg, dev=None):
+    dev = dev or (root / ".dev")
+    variables = {"workspace": root, "project": proj, "home": Path.home(), "dev": dev}
     result = {}
     for key, value in cfg["paths"].items():
-        p = (root / ".dev" / expand(value, variables)).absolute()
-        if p == p.parent or p in (root, proj, Path.home()):
+        p = (dev / expand(value, variables)).absolute()
+        if p == p.parent or p in (root, proj, Path.home(), dev):
             raise ValueError("Invalid tool directory " + str(p))
         result[key] = p
     return result
